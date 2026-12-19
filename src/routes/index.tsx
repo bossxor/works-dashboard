@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { MouseEvent } from 'react'
 import { fetchRepoPages, fetchRepoSnapshot } from '../repo-catalog.mjs'
 import { Github, Smartphone, Globe, Monitor, LayoutGrid, Sun, Moon } from 'lucide-react'
 
@@ -158,16 +159,16 @@ function Home() {
   const { theme, toggleTheme } = useTheme()
   const tabsRef = useRef<HTMLElement>(null)
   const resultsRef = useRef<HTMLElement>(null)
-  const focusedBeforeRefresh = useRef<Element | null>(null)
+  const focusBeforeChange = useRef<Element | null>(null)
 
   useLayoutEffect(() => {
-    const focused = focusedBeforeRefresh.current
-    focusedBeforeRefresh.current = null
-    // Only recover focus when the live catalog actually removed that link.
+    const focused = focusBeforeChange.current
+    focusBeforeChange.current = null
+    // Recover only when a focused link or retry button actually disappeared.
     if (focused && !focused.isConnected && document.activeElement === document.body) {
       tabsRef.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')?.focus()
     }
-  }, [apps])
+  }, [apps, error])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -183,7 +184,7 @@ function Home() {
           if (signal.aborted) return
           const nextApps = toApps(repos)
           const focused = document.activeElement
-          focusedBeforeRefresh.current = resultsRef.current?.contains(focused) ? focused : null
+          focusBeforeChange.current = resultsRef.current?.contains(focused) ? focused : null
           setApps(nextApps)
         }, () => {})
       })
@@ -203,6 +204,19 @@ function Home() {
     { id: 'all', label: '전체', icon: LayoutGrid, list: apps },
   ] as const
   const current = tabs.find((t) => t.id === tab)!
+  const hasOtherApps = tab !== 'all' && apps.length > 0
+
+  function retrySnapshot(event: MouseEvent<HTMLButtonElement>) {
+    if (document.activeElement === event.currentTarget) {
+      focusBeforeChange.current = event.currentTarget
+    }
+    setLoadAttempt((attempt) => attempt + 1)
+  }
+
+  function showAllApps() {
+    setTab('all')
+    tabsRef.current?.querySelector<HTMLButtonElement>('button[data-platform="all"]')?.focus()
+  }
 
   return (
     <div className="min-h-screen bg-[#f5f5f7] text-[#1d1d1f] dark:bg-[#0e0d10] dark:text-[#f5f5f7] transition-colors">
@@ -240,6 +254,7 @@ function Home() {
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
+              data-platform={t.id}
               aria-pressed={tab === t.id}
               className={`flex items-center gap-1.5 shrink-0 -mb-px border-b-2 px-3 py-2.5 font-semibold transition-colors ${
                 tab === t.id
@@ -265,7 +280,7 @@ function Home() {
               <button
                 type="button"
                 className="mt-2 rounded-md px-3 py-2 font-semibold underline focus-visible:outline"
-                onClick={() => setLoadAttempt((attempt) => attempt + 1)}
+                onClick={retrySnapshot}
               >
                 다시 시도
               </button>
@@ -273,9 +288,20 @@ function Home() {
           )}
 
           {!loading && !error && current.list.length === 0 && (
-            <p role="status" className="py-16 text-center text-[#6e6e73] dark:text-[#a1a1a6]">
-              아직 등록된 앱이 없습니다.
-            </p>
+            <div className="py-16 text-center text-[#6e6e73] dark:text-[#a1a1a6]">
+              <p role="status">
+                {hasOtherApps ? `${current.label} 목록이 비어 있습니다.` : '아직 등록된 앱이 없습니다.'}
+              </p>
+              {hasOtherApps && (
+                <button
+                  type="button"
+                  onClick={showAllApps}
+                  className="mt-2 rounded-md px-3 py-2 font-semibold underline focus-visible:outline"
+                >
+                  전체 앱 보기
+                </button>
+              )}
+            </div>
           )}
 
           {current.list.length > 0 && (
