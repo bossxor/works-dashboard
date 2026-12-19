@@ -248,7 +248,7 @@ function Home() {
           </div>
         </header>
 
-        <nav ref={tabsRef} aria-label="앱 유형" className="mt-8 flex gap-1 overflow-x-auto [scrollbar-width:none] border-b border-black/10 dark:border-white/10">
+        <nav ref={tabsRef} aria-label="앱 유형" className="mt-8 grid grid-cols-2 gap-1 border-b border-black/10 dark:border-white/10 sm:flex">
           {tabs.map((t) => (
             <button
               key={t.id}
@@ -256,15 +256,15 @@ function Home() {
               onClick={() => setTab(t.id)}
               data-platform={t.id}
               aria-pressed={tab === t.id}
-              className={`flex items-center gap-1.5 shrink-0 -mb-px border-b-2 px-3 py-2.5 font-semibold transition-colors ${
+              className={`flex min-w-0 items-center justify-center gap-1.5 shrink-0 -mb-px border-b-2 px-2 py-2.5 font-semibold transition-colors sm:justify-start sm:px-3 ${
                 tab === t.id
-                  ? 'border-[#b45f06] text-[#b45f06] dark:border-[#f0a13b] dark:text-[#f0a13b]'
+                  ? 'border-[#9a4d04] text-[#9a4d04] dark:border-[#f0a13b] dark:text-[#f0a13b]'
                   : 'border-transparent text-[#6e6e73] hover:text-[#1d1d1f] dark:text-[#a1a1a6] dark:hover:text-white'
               }`}
             >
               <t.icon className="w-4 h-4" />
               {t.label}
-              {!loading && <span className="opacity-60">{t.list.length}</span>}
+              {!loading && <span>{t.list.length}</span>}
             </button>
           ))}
         </nav>
@@ -320,7 +320,7 @@ function Home() {
 const pillClass =
   'shrink-0 rounded-full px-5 py-1.5 text-sm font-bold transition-opacity hover:opacity-90'
 const primaryPill = `${pillClass} bg-[#b45f06] text-white dark:bg-[#f0a13b] dark:text-[#1d1d1f]`
-const secondaryPill = `${pillClass} bg-black/5 text-[#b45f06] dark:bg-white/10 dark:text-[#f0a13b]`
+const secondaryPill = `${pillClass} bg-black/5 text-[#9a4d04] dark:bg-white/10 dark:text-[#f0a13b]`
 
 function pcLabel(fileName: string) {
   if (/setup|install/i.test(fileName)) return '설치형'
@@ -328,9 +328,34 @@ function pcLabel(fileName: string) {
   return ext === 'exe' ? '포터블' : ext.toUpperCase()
 }
 
+function pcArchitecture(fileName: string) {
+  const part = fileName.match(/(?:^|[._ -])(arm64|aarch64|x64|amd64|x86|win32)(?=$|[._ -])/i)?.[1].toLowerCase()
+  if (part === 'arm64' || part === 'aarch64') return 'ARM64'
+  if (part === 'x64' || part === 'amd64') return 'x64'
+  if (part === 'x86' || part === 'win32') return 'x86'
+  return null
+}
+
+function pcLabels(assets: ReleaseAsset[]) {
+  if (assets.length === 1) return ['받기']
+  const entries = assets.map((asset) => ({
+    kind: pcLabel(asset.name),
+    architecture: pcArchitecture(asset.name),
+    fileName: asset.name,
+  }))
+  return entries.map((entry) => {
+    const siblings = entries.filter(({ kind }) => kind === entry.kind)
+    if (siblings.length === 1) return entry.kind
+    const hasUniqueArchitecture = entry.architecture &&
+      siblings.filter(({ architecture }) => architecture === entry.architecture).length === 1
+    return `${entry.kind} · ${hasUniqueArchitecture ? entry.architecture : entry.fileName}`
+  })
+}
+
 function AppRow({ app, tab }: { app: App; tab: Tab }) {
   const apk = tab === 'apk' || tab === 'all' ? app.apkAssets[0] : undefined
   const pcAssets = tab === 'pc' || tab === 'all' ? app.pcAssets : []
+  const pcActionLabels = pcLabels(pcAssets)
   const webAppUrl = tab === 'web' || tab === 'all' ? app.webAppUrl : null
   const subtitle = {
     apk: () => `Android · ${formatBytes(app.apkAssets[0].size)}`,
@@ -381,7 +406,7 @@ function AppRow({ app, tab }: { app: App; tab: Tab }) {
             받기
           </a>
         )}
-        {pcAssets.map((asset) => (
+        {pcAssets.map((asset, i) => (
           <a
             key={asset.browser_download_url}
             href={asset.browser_download_url}
@@ -389,7 +414,7 @@ function AppRow({ app, tab }: { app: App; tab: Tab }) {
             title={`${asset.name} (${formatBytes(asset.size)})`}
             className={primaryPill}
           >
-            {pcAssets.length > 1 ? pcLabel(asset.name) : '받기'}
+            {pcActionLabels[i]}
           </a>
         ))}
         {webAppUrl && (
