@@ -54,9 +54,11 @@ interface GithubRelease {
   assets: ReleaseAsset[]
 }
 
-async function githubApi<T>(path: string): Promise<T | null> {
+async function githubApi<T>(path: string, allowNotFound = false): Promise<T | null> {
   const res = await fetch(`https://api.github.com${path}`)
-  return res.ok ? res.json() : null
+  if (allowNotFound && res.status === 404) return null
+  if (!res.ok) throw new Error(`GitHub API HTTP ${res.status}`)
+  return res.json()
 }
 
 // Live check on visit: 1 request, plus a release request only for repos pushed since the build snapshot.
@@ -73,14 +75,24 @@ async function refreshRepos(snapshot: RawRepo[]): Promise<RawRepo[]> {
         if (old?.pushed_at === r.pushed_at) {
           return { ...r, assets: old.assets, version: old.version, released_at: old.released_at }
         }
-        const release = await githubApi<GithubRelease>(
-          `/repos/${GITHUB_OWNER}/${r.name}/releases/latest`,
-        )
-        return {
-          ...r,
-          assets: release?.assets ?? [],
-          version: release?.tag_name ?? null,
-          released_at: release?.published_at ?? null,
+        try {
+          const release = await githubApi<GithubRelease>(
+            `/repos/${GITHUB_OWNER}/${r.name}/releases/latest`,
+            true,
+          )
+          return {
+            ...r,
+            assets: release?.assets ?? [],
+            version: release?.tag_name ?? null,
+            released_at: release?.published_at ?? null,
+          }
+        } catch {
+          return {
+            ...r,
+            assets: old?.assets ?? [],
+            version: old?.version ?? null,
+            released_at: old?.released_at ?? null,
+          }
         }
       }),
   )

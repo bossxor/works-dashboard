@@ -8,19 +8,21 @@ const headers = process.env.GITHUB_TOKEN
   ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` }
   : {}
 
-async function api(path) {
+async function api(path, { allowNotFound = false } = {}) {
   const res = await fetch(`https://api.github.com${path}`, { headers })
-  return res.ok ? res.json() : null
+  if (res.status === 404 && allowNotFound) return null
+  if (!res.ok) throw new Error(`GitHub API HTTP ${res.status} for ${path}`)
+  return res.json()
 }
 
 const repos = await api(`/users/${OWNER}/repos?per_page=100&sort=updated`)
-if (!repos) throw new Error('Failed to fetch repo list')
+if (!Array.isArray(repos)) throw new Error('Invalid GitHub repository list response')
 
 const result = await Promise.all(
   repos
     .filter((r) => !r.archived && !HIDDEN_REPOS.has(r.name))
     .map(async (r) => {
-      const release = await api(`/repos/${r.full_name}/releases/latest`)
+      const release = await api(`/repos/${r.full_name}/releases/latest`, { allowNotFound: true })
       return {
         ...r,
         assets: release?.assets ?? [],
