@@ -22,7 +22,7 @@ try {
     writeFile(join(fixture, 'index.html'), '<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>'),
     writeFile(join(fixture, 'src/routes/index.tsx'), fixtureRoute),
     writeFile(join(fixture, 'src/routes/fixture-router.tsx'), "import React from 'react'\nexport const createFileRoute = (_path: string) => <T,>(route: T): T => route\nexport function Link({ to, children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { to: string }) {\n  return <a href={to} {...props}>{children}</a>\n}\n"),
-    writeFile(join(fixture, 'src/main.tsx'), "import React from 'react'\nimport { createRoot } from 'react-dom/client'\nimport { Route } from './routes/index'\nimport './styles.css'\n\nconst synthetic = [\n  {id:1,name:'local-viewer',html_url:'https://invalid.example/repo-viewer',\n    description:'한글과 긴 프로젝트 이름을 포함한 로컬 이미지 뷰어',homepage:'https://invalid.example/viewer',has_pages:false,\n    pushed_at:'2026-12-18T16:00:00Z',version:'v1.1.0-with-a-rather-long-label',released_at:'2026-12-18T16:00:00Z',\n    assets:[\n      {name:'Viewer-portable-x64.exe',browser_download_url:'https://invalid.example/viewer-x64',size:1230000},\n      {name:'Viewer-portable-arm64.exe',browser_download_url:'https://invalid.example/viewer-arm64',size:1100000},\n      {name:'Viewer-Setup-x64.msi',browser_download_url:'https://invalid.example/viewer-msi',size:1400000},\n      {name:'Viewer-Setup-LTS.exe',browser_download_url:'https://invalid.example/viewer-lts',size:1400000},\n      {name:'Viewer-Setup-Stable.exe',browser_download_url:'https://invalid.example/viewer-stable',size:1400000}\n    ]},\n  {id:2,name:'local-android',html_url:'https://invalid.example/repo-android',description:'합성 안드로이드 프로젝트 긴 제목 가나다라마바',\n    homepage:null,has_pages:false,pushed_at:'2026-12-17T16:00:00Z',version:'v2.0',released_at:'2026-12-17T16:00:00Z',\n    assets:[{name:'sample.apk',browser_download_url:'https://invalid.example/apk',size:1240000}]},\n  {id:3,name:'local-web',html_url:'https://invalid.example/repo-web',description:'작업 자료 참고 웹앱',\n    homepage:'https://invalid.example/sample-web',has_pages:false,pushed_at:'2026-12-16T16:00:00Z',\n    version:null,released_at:null,assets:[]},\n]\ndocument.documentElement.classList.toggle('dark', localStorage.getItem('github-dashboard:theme') !== 'light')\nwindow.fetch = async input => {\n  const address = String(input)\n  if (address.endsWith('repos.json')) return Response.json(synthetic)\n  if (address.startsWith('https://api.github.com/users/')) return Response.json(synthetic)\n  return new Response(null,{status:404})\n}\ncreateRoot(document.getElementById('root')!).render(<Route.component/>)\n"),
+    writeFile(join(fixture, 'src/main.tsx'), "import React from 'react'\nimport { createRoot } from 'react-dom/client'\nimport { Route } from './routes/index'\nimport './styles.css'\n\nconst synthetic = [\n  {id:1,name:'local-viewer',html_url:'https://invalid.example/repo-viewer',\n    description:'한글과 긴 프로젝트 이름을 포함한 로컬 이미지 뷰어',homepage:'https://invalid.example/viewer',has_pages:false,\n    pushed_at:'2026-12-18T16:00:00Z',version:'v1.1.0-with-a-rather-long-label',released_at:'2026-12-18T16:00:00Z',\n    assets:[\n      {name:'Viewer-portable-x64.exe',browser_download_url:'https://invalid.example/viewer-x64',size:1230000},\n      {name:'Viewer-portable-arm64.exe',browser_download_url:'https://invalid.example/viewer-arm64',size:1100000},\n      {name:'Viewer-Setup-x64.msi',browser_download_url:'https://invalid.example/viewer-msi',size:1400000},\n      {name:'Viewer-Setup-LTS.exe',browser_download_url:'https://invalid.example/viewer-lts',size:1400000},\n      {name:'Viewer-Setup-Stable.exe',browser_download_url:'https://invalid.example/viewer-stable',size:1400000}\n    ]},\n  {id:2,name:'local-android',html_url:'https://invalid.example/repo-android',description:'합성 안드로이드 프로젝트 긴 제목 가나다라마바',\n    homepage:null,has_pages:false,pushed_at:'2026-12-17T16:00:00Z',version:'v2.0',released_at:'2026-12-17T16:00:00Z',\n    assets:[{name:'sample.apk',browser_download_url:'https://invalid.example/apk',size:1240000}]},\n  {id:3,name:'local-web',html_url:'https://invalid.example/repo-web',description:'작업 자료 참고 웹앱',\n    homepage:'https://invalid.example/sample-web',has_pages:false,pushed_at:'2026-12-16T16:00:00Z',\n    version:null,released_at:null,assets:[]},\n]\ndocument.documentElement.classList.toggle('dark', localStorage.getItem('github-dashboard:theme') !== 'light')\nwindow.fetch = async input => {\n  const address = String(input)\n  const fixture = new URLSearchParams(location.search).get('fixture')\n  const fallback = fixture && !window.dashboardRetry\n  if (address.endsWith('repos.json')) return fallback ? new Response(null,{status:503}) : Response.json(synthetic)\n  if (address.startsWith('https://api.github.com/users/')) return fallback && fixture === 'both-fail' ? new Response(null,{status:503}) : Response.json(synthetic)\n  if (fallback && address.includes('/local-android/releases/latest')) return fixture === 'partial-release' ? new Response(null,{status:503}) : Response.json({assets:synthetic[1].assets,tag_name:'v2.0',published_at:synthetic[1].released_at})\n  return new Response(null,{status:404})\n}\ncreateRoot(document.getElementById('root')!).render(<Route.component/>)\n"),
     readFile(join(project, 'src/repo-catalog.mjs')).then(data => writeFile(join(fixture, 'src/repo-catalog.mjs'), data)),
     readFile(join(project, 'src/styles.css')).then(data => writeFile(join(fixture, 'src/styles.css'), data)),
   ])
@@ -111,6 +111,48 @@ try {
       console.log(`PASS ${width}px ${textScale}% ${theme}: all filters visible, contrast, distinct download names/URLs, keyboard return and theme switch`)
       await context.close()
     }
+  }
+  const context = await browser.newContext({ viewport:{width:320,height:700} })
+  await context.route('**/*', r => r.request().url().startsWith(url + '/') ? r.continue() : r.abort())
+  try {
+    const page = await context.newPage()
+    await page.goto(url + '/?fixture=missing-snapshot')
+    const catalog = page.getByRole('heading',{name:'합성 안드로이드 프로젝트 긴 제목 가나다라마바'})
+    const retry = page.getByRole('button',{name:'다시 시도'})
+    await catalog.or(retry).waitFor({timeout:5000})
+    assert.equal(await catalog.count(),1,'a missing static snapshot should still load from the available public catalog')
+    assert.equal(await retry.count(),0,'a working live fallback is not an error screen')
+    assert.equal(await page.locator('a[href="https://invalid.example/apk"]').count(),1)
+    console.log('PASS 320px: failed snapshot falls back to available live release listing')
+    await page.goto(url + '/?fixture=partial-release')
+    const warning = page.getByText('일부 다운로드를 확인하지 못했습니다.', { exact: false })
+    await page.locator('main[aria-busy="false"]').waitFor()
+    assert.equal(await warning.count(),1,'fallback must distinguish unavailable releases from known empty')
+    assert.equal(await page.getByText('Android 앱 목록이 비어 있습니다.').count(),0)
+    await page.setViewportSize({width:256,height:700})
+    await page.addStyleTag({content:'html {font-size:200%}'})
+    await page.getByRole('button',{name:'전체 앱 보기'}).focus()
+    await page.keyboard.press('Enter')
+    await catalog.waitFor({timeout:3000})
+    assert(await catalog.evaluate(el => {
+      const box = el.getBoundingClientRect()
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      return box.width >= 2 * parseFloat(getComputedStyle(el).fontSize) &&
+        Array.from(range.getClientRects()).every(r => r.left >= box.left - 1 && r.right <= box.right + 1)
+    }), 'Korean titles must have usable width and not clip at 256px and 200%')
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),256)
+    await page.goto(url + '/?fixture=both-fail')
+    await retry.waitFor()
+    await page.evaluate(() => { window.dashboardRetry = true })
+    await retry.focus()
+    await page.keyboard.press('Enter')
+    await catalog.waitFor()
+    assert.equal(await retry.count(),0)
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.platform),'apk')
+    console.log('PASS 320px: partial live releases are not false-empty; two failed sources recover with keyboard focus')
+  } finally {
+    await context.close()
   }
 } finally {
   await browser?.close()

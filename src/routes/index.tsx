@@ -56,20 +56,21 @@ interface GithubRelease {
   assets: ReleaseAsset[]
 }
 
-async function githubApi<T>(path: string, allowNotFound = false): Promise<T | null> {
-  const res = await fetch(`https://api.github.com${path}`)
+async function githubApi<T>(path: string, signal: AbortSignal, allowNotFound = false): Promise<T | null> {
+  const res = await fetch(`https://api.github.com${path}`, { signal })
   if (allowNotFound && res.status === 404) return null
   if (!res.ok) throw new Error(`GitHub API HTTP ${res.status}`)
   return res.json()
 }
 
 // Live check on visit: 1 request, plus a release request only for repos pushed since the build snapshot.
-async function refreshRepos(snapshot: RawRepo[]): Promise<RawRepo[]> {
+async function refreshRepos(snapshot: RawRepo[], signal: AbortSignal): Promise<{ repos: RawRepo[]; incomplete: boolean }> {
   const live = await fetchRepoPages<GithubRepo & { archived: boolean }>(
     `/users/${GITHUB_OWNER}/repos?sort=full_name&direction=asc`,
-    (path) => githubApi<Array<GithubRepo & { archived: boolean }>>(path),
+    (path) => githubApi<Array<GithubRepo & { archived: boolean }>>(path, signal),
   )
-  return Promise.all(
+  let incomplete = false
+  const repos = await Promise.all(
     live
       .filter((r) => !r.archived && r.name !== 'works-dashboard' && r.name !== 'birthday')
       .map(async (r) => {
@@ -80,6 +81,7 @@ async function refreshRepos(snapshot: RawRepo[]): Promise<RawRepo[]> {
         try {
           const release = await githubApi<GithubRelease>(
             `/repos/${GITHUB_OWNER}/${r.name}/releases/latest`,
+            signal,
             true,
           )
           return {
@@ -89,6 +91,7 @@ async function refreshRepos(snapshot: RawRepo[]): Promise<RawRepo[]> {
             released_at: release?.published_at ?? null,
           }
         } catch {
+          incomplete = true
           return {
             ...r,
             assets: old?.assets ?? [],
@@ -98,6 +101,7 @@ async function refreshRepos(snapshot: RawRepo[]): Promise<RawRepo[]> {
         }
       }),
   )
+  return { repos, incomplete }
 }
 
 function toApps(repos: RawRepo[]): App[] {
@@ -154,6 +158,7 @@ function Home() {
   const [apps, setApps] = useState<App[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [incomplete, setIncomplete] = useState(false)
   const [tab, setTab] = useState<Tab>('apk')
   const [loadAttempt, setLoadAttempt] = useState(0)
   const { theme, toggleTheme } = useTheme()
@@ -175,12 +180,13 @@ function Home() {
     const { signal } = controller
     setLoading(true)
     setError(null)
+    setIncomplete(false)
 
     fetchRepoSnapshot<RawRepo>(`${import.meta.env.BASE_URL}repos.json`, fetch, signal)
       .then((snapshot) => {
         if (signal.aborted) return
         setApps(toApps(snapshot))
-        refreshRepos(snapshot).then((repos) => {
+        refreshRepos(snapshot, signal).then(({ repos }) => {
           if (signal.aborted) return
           const nextApps = toApps(repos)
           const focused = document.activeElement
@@ -188,8 +194,18 @@ function Home() {
           setApps(nextApps)
         }, () => {})
       })
-      .catch((err) => {
-        if (!signal.aborted) setError(err instanceof Error ? err.message : '알 수 없는 오류')
+      .catch(async (err) => {
+        if (signal.aborted) return
+        // A stale/missing Pages snapshot shouldn't block an available public catalog.
+        try {
+          const { repos, incomplete } = await refreshRepos([], signal)
+          if (!signal.aborted) {
+            setApps(toApps(repos))
+            setIncomplete(incomplete)
+          }
+        } catch {
+          if (!signal.aborted) setError(err instanceof Error ? err.message : '알 수 없는 오류')
+        }
       })
       .finally(() => {
         if (!signal.aborted) setLoading(false)
@@ -205,6 +221,7 @@ function Home() {
   ] as const
   const current = tabs.find((t) => t.id === tab)!
   const hasOtherApps = tab !== 'all' && apps.length > 0
+  const downloadsUnchecked = incomplete && (tab === 'apk' || tab === 'pc')
 
   function retrySnapshot(event: MouseEvent<HTMLButtonElement>) {
     if (document.activeElement === event.currentTarget) {
@@ -287,10 +304,16 @@ function Home() {
             </div>
           )}
 
+          {!loading && !error && incomplete && (
+            <p role="status" className="mb-3 rounded-lg bg-white dark:bg-[#1c1c1e] px-3 py-2 text-sm">
+              일부 다운로드를 확인하지 못했습니다. 전체에서 저장소를 볼 수 있습니다.
+            </p>
+          )}
+
           {!loading && !error && current.list.length === 0 && (
             <div className="py-16 text-center text-[#6e6e73] dark:text-[#a1a1a6]">
               <p role="status">
-                {hasOtherApps ? `${current.label} 목록이 비어 있습니다.` : '아직 등록된 앱이 없습니다.'}
+                {downloadsUnchecked ? '지금 확인된 다운로드가 없습니다.' : hasOtherApps ? `${current.label} 목록이 비어 있습니다.` : '아직 등록된 앱이 없습니다.'}
               </p>
               {hasOtherApps && (
                 <button
@@ -387,7 +410,7 @@ function AppRow({ app, tab }: { app: App; tab: Tab }) {
       >
         {title.replace(/^[^\p{L}\p{N}]+/u, '').charAt(0).toUpperCase()}
       </div>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-[1_1_min(100%,10rem)]">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
           <h2 className="min-w-0 font-semibold [overflow-wrap:anywhere]">{title}</h2>
           {app.version && (
@@ -396,7 +419,7 @@ function AppRow({ app, tab }: { app: App; tab: Tab }) {
             </span>
           )}
         </div>
-        <p className="text-xs text-[#6e6e73] dark:text-[#a1a1a6] truncate">
+        <p className="text-xs text-[#6e6e73] dark:text-[#a1a1a6] [overflow-wrap:anywhere]">
           {subtitle} · {updated} 업데이트
         </p>
       </div>
