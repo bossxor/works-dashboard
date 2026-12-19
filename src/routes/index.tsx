@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
+import { fetchRepoPages, fetchRepoSnapshot } from '../repo-catalog.mjs'
 import { Github, Smartphone, Globe, Monitor, LayoutGrid, Sun, Moon } from 'lucide-react'
 
 export const Route = createFileRoute('/')({
@@ -63,10 +64,10 @@ async function githubApi<T>(path: string, allowNotFound = false): Promise<T | nu
 
 // Live check on visit: 1 request, plus a release request only for repos pushed since the build snapshot.
 async function refreshRepos(snapshot: RawRepo[]): Promise<RawRepo[]> {
-  const live = await githubApi<Array<GithubRepo & { archived: boolean }>>(
-    `/users/${GITHUB_OWNER}/repos?per_page=100&sort=updated`,
+  const live = await fetchRepoPages<GithubRepo & { archived: boolean }>(
+    `/users/${GITHUB_OWNER}/repos?sort=full_name&direction=asc`,
+    (path) => githubApi<Array<GithubRepo & { archived: boolean }>>(path),
   )
-  if (!live) throw new Error('rate limited')
   return Promise.all(
     live
       .filter((r) => !r.archived && r.name !== 'works-dashboard' && r.name !== 'birthday')
@@ -153,23 +154,31 @@ function Home() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [tab, setTab] = useState<Tab>('apk')
+  const [loadAttempt, setLoadAttempt] = useState(0)
   const { theme, toggleTheme } = useTheme()
 
   useEffect(() => {
-    fetch(`${import.meta.env.BASE_URL}repos.json`, { cache: 'no-store' })
-      .then((res) => {
-        if (!res.ok) throw new Error('앱 목록을 불러오지 못했습니다.')
-        return res.json()
-      })
-      .then((snapshot: RawRepo[]) => {
+    const controller = new AbortController()
+    const { signal } = controller
+    setLoading(true)
+    setError(null)
+
+    fetchRepoSnapshot<RawRepo>(`${import.meta.env.BASE_URL}repos.json`, fetch, signal)
+      .then((snapshot) => {
+        if (signal.aborted) return
         setApps(toApps(snapshot))
-        refreshRepos(snapshot).then((repos) => setApps(toApps(repos)), () => {})
+        refreshRepos(snapshot).then((repos) => {
+          if (!signal.aborted) setApps(toApps(repos))
+        }, () => {})
       })
-      .catch((err) =>
-        setError(err instanceof Error ? err.message : '알 수 없는 오류'),
-      )
-      .finally(() => setLoading(false))
-  }, [])
+      .catch((err) => {
+        if (!signal.aborted) setError(err instanceof Error ? err.message : '알 수 없는 오류')
+      })
+      .finally(() => {
+        if (!signal.aborted) setLoading(false)
+      })
+    return () => controller.abort()
+  }, [loadAttempt])
 
   const tabs = [
     { id: 'apk', label: 'Android 앱', icon: Smartphone, list: apps.filter((a) => a.apkAssets.length > 0) },
@@ -234,9 +243,16 @@ function Home() {
           )}
 
           {error && (
-            <p className="rounded-2xl bg-red-50 dark:bg-red-950/30 text-red-700 dark:text-red-300 px-5 py-4">
-              {error}
-            </p>
+            <div className="rounded-2xl bg-red-50 dark:bg-red-950/30 text-red-700 dark:text-red-300 px-5 py-4">
+              <p role="alert">{error}</p>
+              <button
+                type="button"
+                className="mt-2 rounded-md px-3 py-2 font-semibold underline focus-visible:outline"
+                onClick={() => setLoadAttempt((attempt) => attempt + 1)}
+              >
+                다시 시도
+              </button>
+            </div>
           )}
 
           {!loading && !error && current.list.length === 0 && (

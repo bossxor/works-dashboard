@@ -1,6 +1,7 @@
 // Fetches repos + latest release assets at build time into public/repos.json,
 // so visitors never hit the GitHub API rate limit.
 import { writeFile } from 'node:fs/promises'
+import { fetchRepoPages } from '../src/repo-catalog.mjs'
 
 const OWNER = 'bossxor'
 const HIDDEN_REPOS = new Set(['works-dashboard', 'birthday'])
@@ -15,8 +16,7 @@ async function api(path, { allowNotFound = false } = {}) {
   return res.json()
 }
 
-const repos = await api(`/users/${OWNER}/repos?per_page=100&sort=updated`)
-if (!Array.isArray(repos)) throw new Error('Invalid GitHub repository list response')
+const repos = await fetchRepoPages(`/users/${OWNER}/repos?sort=full_name&direction=asc`, api)
 
 const result = await Promise.all(
   repos
