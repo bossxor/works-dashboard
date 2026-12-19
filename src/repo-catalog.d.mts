@@ -8,3 +8,9 @@ export function fetchRepoSnapshot<T>(
   request: typeof fetch,
   signal?: AbortSignal,
 ): Promise<T[]>
+
+export function withCatalogDeadline<T>(
+  parent: AbortSignal,
+  read: (signal: AbortSignal) => Promise<T>,
+  timeoutMs?: number,
+): Promise<T>

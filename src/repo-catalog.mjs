@@ -22,3 +22,29 @@ export async function fetchRepoSnapshot(url, request, signal) {
   if (!Array.isArray(snapshot)) throw new Error('앱 목록 형식이 올바르지 않습니다.')
   return snapshot
 }
+
+/** Bound the whole operation, including body parsing; clean up on unmount or success. */
+export async function withCatalogDeadline(parent, read, timeoutMs = 8000) {
+  if (parent.aborted) throw parent.reason
+  const child = new AbortController()
+  let timer
+  let abort
+  const cancelled = new Promise((_, reject) => {
+    abort = () => {
+      child.abort(parent.reason)
+      reject(parent.reason)
+    }
+    parent.addEventListener('abort', abort, { once: true })
+    timer = setTimeout(() => {
+      const error = new Error('목록 확인 시간이 초과됐습니다.')
+      child.abort(error)
+      reject(error)
+    }, timeoutMs)
+  })
+  try {
+    return await Promise.race([read(child.signal), cancelled])
+  } finally {
+    clearTimeout(timer)
+    parent.removeEventListener('abort', abort)
+  }
+}

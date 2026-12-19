@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { fetchRepoPages, fetchRepoSnapshot } from '../src/repo-catalog.mjs'
+import { fetchRepoPages, fetchRepoSnapshot, withCatalogDeadline } from '../src/repo-catalog.mjs'
 
 const entries = (start, count) => Array.from({ length: count }, (_, i) => ({ id: start + i }))
 
@@ -35,4 +35,28 @@ test('offline catalog snapshot can be retried and uses no stale cache', async ()
   await assert.rejects(fetchRepoSnapshot('/mount/repos.json', request, controller.signal), /offline/)
   assert.deepEqual(await fetchRepoSnapshot('/mount/repos.json', request, controller.signal), [{ id: 1 }])
   assert.equal(calls, 2)
+})
+
+test('a never-settling read times out and the next attempt can succeed', async () => {
+  const parent = new AbortController()
+  let child
+  await assert.rejects(withCatalogDeadline(parent.signal, signal => {
+    child = signal
+    return new Promise(() => {})
+  }, 5), /초과/)
+  assert.equal(child.aborted, true)
+  assert.equal(parent.signal.aborted, false)
+  assert.equal(await withCatalogDeadline(parent.signal, async () => 'ok'), 'ok')
+})
+
+test('unmount cancels a pending read without waiting for its deadline', async () => {
+  const parent = new AbortController()
+  let child
+  const pending = withCatalogDeadline(parent.signal, signal => {
+    child = signal
+    return new Promise(() => {})
+  }, 60000)
+  parent.abort(new Error('unmounted'))
+  await assert.rejects(pending, /unmounted/)
+  assert.equal(child.aborted, true)
 })

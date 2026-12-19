@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
-import { fetchRepoPages, fetchRepoSnapshot } from '../repo-catalog.mjs'
+import { fetchRepoPages, fetchRepoSnapshot, withCatalogDeadline } from '../repo-catalog.mjs'
 import { Github, Smartphone, Globe, Monitor, LayoutGrid, Sun, Moon } from 'lucide-react'
 
 export const Route = createFileRoute('/')({
@@ -48,7 +48,7 @@ interface App extends GithubRepo {
 
 type Tab = 'apk' | 'web' | 'pc' | 'all'
 
-type RawRepo = GithubRepo & { assets: ReleaseAsset[] }
+type RawRepo = GithubRepo & { assets: ReleaseAsset[]; releaseUnchecked?: boolean }
 
 interface GithubRelease {
   tag_name: string
@@ -75,7 +75,7 @@ async function refreshRepos(snapshot: RawRepo[], signal: AbortSignal): Promise<{
       .filter((r) => !r.archived && r.name !== 'works-dashboard' && r.name !== 'birthday')
       .map(async (r) => {
         const old = snapshot.find((s) => s.id === r.id)
-        if (old?.pushed_at === r.pushed_at) {
+        if (old && !old.releaseUnchecked && old.pushed_at === r.pushed_at) {
           return { ...r, assets: old.assets, version: old.version, released_at: old.released_at }
         }
         try {
@@ -94,6 +94,7 @@ async function refreshRepos(snapshot: RawRepo[], signal: AbortSignal): Promise<{
           incomplete = true
           return {
             ...r,
+            releaseUnchecked: true,
             assets: old?.assets ?? [],
             version: old?.version ?? null,
             released_at: old?.released_at ?? null,
@@ -159,6 +160,8 @@ function Home() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [incomplete, setIncomplete] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
+  const lastCatalog = useRef<RawRepo[] | null>(null)
   const [tab, setTab] = useState<Tab>('apk')
   const [loadAttempt, setLoadAttempt] = useState(0)
   const { theme, toggleTheme } = useTheme()
@@ -178,38 +181,57 @@ function Home() {
   useEffect(() => {
     const controller = new AbortController()
     const { signal } = controller
-    setLoading(true)
+    let known = lastCatalog.current
+    const accept = (rows: RawRepo[]) => {
+      const nextApps = toApps(rows)
+      const focused = document.activeElement
+      if (resultsRef.current?.contains(focused)) focusBeforeChange.current = focused
+      known = rows
+      lastCatalog.current = rows
+      setApps(nextApps)
+      setLoading(false)
+    }
+    setLoading(known === null)
     setError(null)
-    setIncomplete(false)
+    setRefreshing(true)
+    if (known === null) setIncomplete(false)
 
-    fetchRepoSnapshot<RawRepo>(`${import.meta.env.BASE_URL}repos.json`, fetch, signal)
-      .then((snapshot) => {
-        if (signal.aborted) return
-        setApps(toApps(snapshot))
-        refreshRepos(snapshot, signal).then(({ repos }) => {
-          if (signal.aborted) return
-          const nextApps = toApps(repos)
-          const focused = document.activeElement
-          focusBeforeChange.current = resultsRef.current?.contains(focused) ? focused : null
-          setApps(nextApps)
-        }, () => {})
-      })
-      .catch(async (err) => {
-        if (signal.aborted) return
-        // A stale/missing Pages snapshot shouldn't block an available public catalog.
+    async function load() {
+      let snapshotError: unknown
+      // A retry starts from the last accepted catalog. Don't replace newer live
+      // metadata with an older static file while a background request is stalled.
+      if (known === null) {
         try {
-          const { repos, incomplete } = await refreshRepos([], signal)
-          if (!signal.aborted) {
-            setApps(toApps(repos))
-            setIncomplete(incomplete)
-          }
-        } catch {
-          if (!signal.aborted) setError(err instanceof Error ? err.message : '알 수 없는 오류')
+          const rows = await withCatalogDeadline(signal, child =>
+            fetchRepoSnapshot<RawRepo>(`${import.meta.env.BASE_URL}repos.json`, fetch, child))
+          if (signal.aborted) return
+          accept(rows)
+        } catch (error) {
+          snapshotError = error
+          if (signal.aborted) return
         }
-      })
-      .finally(() => {
-        if (!signal.aborted) setLoading(false)
-      })
+      }
+      try {
+        const live = await withCatalogDeadline(signal, child => refreshRepos(known ?? [], child))
+        if (signal.aborted) return
+        accept(live.repos)
+        setIncomplete(live.incomplete)
+      } catch (error) {
+        if (signal.aborted) return
+        if (known !== null) {
+          setIncomplete(true)
+        } else {
+          const reason = snapshotError ?? error
+          setError(reason instanceof Error ? reason.message : '앱 목록을 불러오지 못했습니다.')
+        }
+      } finally {
+        if (!signal.aborted) {
+          setRefreshing(false)
+          setLoading(false)
+        }
+      }
+    }
+    void load()
     return () => controller.abort()
   }, [loadAttempt])
 
@@ -305,9 +327,12 @@ function Home() {
           )}
 
           {!loading && !error && incomplete && (
-            <p role="status" className="mb-3 rounded-lg bg-white dark:bg-[#1c1c1e] px-3 py-2 text-sm">
-              일부 다운로드를 확인하지 못했습니다. 전체에서 저장소를 볼 수 있습니다.
-            </p>
+            <div className="mb-3 rounded-lg bg-white dark:bg-[#1c1c1e] px-3 py-2 text-sm">
+              <p role="status">일부 다운로드를 확인하지 못했습니다. 전체에서 저장소를 볼 수 있습니다.</p>
+              <button type="button" disabled={refreshing} onClick={retrySnapshot} className="mt-1 rounded-md px-3 py-2 font-semibold underline focus-visible:outline">
+                다운로드 다시 확인
+              </button>
+            </div>
           )}
 
           {!loading && !error && current.list.length === 0 && (
