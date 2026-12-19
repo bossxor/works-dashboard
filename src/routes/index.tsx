@@ -218,12 +218,13 @@ function Home() {
           </div>
         </header>
 
-        <nav className="mt-8 flex gap-1 overflow-x-auto [scrollbar-width:none] border-b border-black/10 dark:border-white/10">
+        <nav aria-label="앱 유형" className="mt-8 flex gap-1 overflow-x-auto [scrollbar-width:none] border-b border-black/10 dark:border-white/10">
           {tabs.map((t) => (
             <button
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
+              aria-pressed={tab === t.id}
               className={`flex items-center gap-1.5 shrink-0 -mb-px border-b-2 px-3 py-2.5 font-semibold transition-colors ${
                 tab === t.id
                   ? 'border-[#b45f06] text-[#b45f06] dark:border-[#f0a13b] dark:text-[#f0a13b]'
@@ -237,9 +238,9 @@ function Home() {
           ))}
         </nav>
 
-        <main className="mt-6">
+        <main className="mt-6" aria-busy={loading}>
           {loading && (
-            <div className="h-96 rounded-2xl bg-white dark:bg-[#1c1c1e] animate-pulse" />
+            <div aria-hidden="true" className="h-96 rounded-2xl bg-white dark:bg-[#1c1c1e] animate-pulse" />
           )}
 
           {error && (
@@ -256,7 +257,7 @@ function Home() {
           )}
 
           {!loading && !error && current.list.length === 0 && (
-            <p className="py-16 text-center text-[#6e6e73] dark:text-[#a1a1a6]">
+            <p role="status" className="py-16 text-center text-[#6e6e73] dark:text-[#a1a1a6]">
               아직 등록된 앱이 없습니다.
             </p>
           )}
@@ -312,17 +313,18 @@ function AppRow({ app, tab }: { app: App; tab: Tab }) {
   )
 
   return (
-    <div className="flex items-center gap-4 px-4 py-3">
+    <div className="flex flex-wrap items-start gap-x-4 gap-y-2 px-4 py-3 sm:items-center">
       <div
+        aria-hidden="true"
         className={`w-12 h-12 shrink-0 rounded-2xl ${ICON_COLORS[app.id % ICON_COLORS.length]} flex items-center justify-center text-xl font-bold text-white`}
       >
         {title.replace(/^[^\p{L}\p{N}]+/u, '').charAt(0).toUpperCase()}
       </div>
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2 min-w-0">
-          <h2 className="font-semibold truncate">{title}</h2>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
+          <h2 className="min-w-0 font-semibold [overflow-wrap:anywhere]">{title}</h2>
           {app.version && (
-            <span className="shrink-0 rounded-md bg-black/5 dark:bg-white/10 px-1.5 py-0.5 text-[11px] font-semibold text-[#6e6e73] dark:text-[#a1a1a6]">
+            <span className="max-w-full rounded-md bg-black/5 [overflow-wrap:anywhere] dark:bg-white/10 px-1.5 py-0.5 text-[11px] font-semibold text-[#6e6e73] dark:text-[#a1a1a6]">
               {app.version}
             </span>
           )}
@@ -331,9 +333,9 @@ function AppRow({ app, tab }: { app: App; tab: Tab }) {
           {subtitle} · {updated} 업데이트
         </p>
       </div>
-      <div className="flex gap-1.5">
+      <div className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto sm:max-w-[50%] sm:justify-end">
         {apk && (
-          <a href={apk.browser_download_url} className={primaryPill}>
+          <a href={apk.browser_download_url} className={primaryPill} aria-label={`${title} Android 앱 받기`}>
             받기
           </a>
         )}
@@ -341,6 +343,7 @@ function AppRow({ app, tab }: { app: App; tab: Tab }) {
           <a
             key={asset.browser_download_url}
             href={asset.browser_download_url}
+            aria-label={`${title} ${asset.name} 받기`}
             title={`${asset.name} (${formatBytes(asset.size)})`}
             className={primaryPill}
           >
@@ -353,6 +356,7 @@ function AppRow({ app, tab }: { app: App; tab: Tab }) {
             target="_blank"
             rel="noopener noreferrer"
             className={tab === 'web' ? primaryPill : secondaryPill}
+            aria-label={`${title} 웹앱 열기`}
           >
             열기
           </a>
@@ -361,7 +365,7 @@ function AppRow({ app, tab }: { app: App; tab: Tab }) {
           href={app.html_url}
           target="_blank"
           rel="noopener noreferrer"
-          aria-label="GitHub에서 보기"
+          aria-label={`${title} GitHub에서 보기`}
           title="GitHub에서 보기"
           className="shrink-0 p-1.5 rounded-full text-[#6e6e73] hover:bg-black/5 dark:text-[#a1a1a6] dark:hover:bg-white/10"
         >
