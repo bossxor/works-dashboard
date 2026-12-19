@@ -221,9 +221,9 @@ function Home() {
   return (
     <div className="min-h-screen bg-[#f5f5f7] text-[#1d1d1f] dark:bg-[#0e0d10] dark:text-[#f5f5f7] transition-colors">
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10">
-        <header className="flex items-start justify-between gap-4">
-          <div>
-            <h1 className="text-3xl sm:text-4xl font-bold tracking-tight">
+        <header className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0">
+            <h1 className="[overflow-wrap:anywhere] text-3xl sm:text-4xl font-bold tracking-tight">
               {GITHUB_OWNER} Lab
             </h1>
             <p className="mt-2 text-base text-[#6e6e73] dark:text-[#a1a1a6]">
@@ -318,7 +318,7 @@ function Home() {
 }
 
 const pillClass =
-  'shrink-0 rounded-full px-5 py-1.5 text-sm font-bold transition-opacity hover:opacity-90'
+  'max-w-full min-w-0 rounded-full px-3 py-1.5 text-sm font-bold [overflow-wrap:anywhere] transition-opacity hover:opacity-90 sm:px-5'
 const primaryPill = `${pillClass} bg-[#b45f06] text-white dark:bg-[#f0a13b] dark:text-[#1d1d1f]`
 const secondaryPill = `${pillClass} bg-black/5 text-[#9a4d04] dark:bg-white/10 dark:text-[#f0a13b]`
 

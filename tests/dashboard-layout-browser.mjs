@@ -36,7 +36,7 @@ try {
   browser = await chromium.launch(process.env.CHROMIUM_BIN
     ? {executablePath:process.env.CHROMIUM_BIN,args:['--no-sandbox','--disable-dev-shm-usage']}
     : {})
-  for (const [width,height] of [[320,700],[390,844],[1440,900]]) {
+  for (const [width,height,textScale=100] of [[320,700],[390,844],[1440,900],[320,700,200],[256,700,200]]) {
     for (const theme of ['light','dark']) {
       const context = await browser.newContext({viewport:{width,height},colorScheme:theme})
       await context.route('**/*', r => r.request().url().startsWith(url + '/') ? r.continue() : r.abort())
@@ -44,6 +44,7 @@ try {
       const page = await context.newPage()
       await page.goto(url)
       await page.getByRole('heading',{name:'합성 안드로이드 프로젝트 긴 제목 가나다라마바'}).waitFor()
+      if (textScale !== 100) await page.addStyleTag({content:`html {font-size: ${textScale}%}`})
       const tabs = page.getByRole('navigation',{name:'앱 유형'})
       const nav = await tabs.evaluate(el => {
         const bounds = el.getBoundingClientRect()
@@ -63,7 +64,7 @@ try {
         })
       })
       assert.equal(nav.length,4)
-      assert(nav.every(item=>item.visible), `all four filters fully visible at ${width}px ${theme}: ${JSON.stringify(nav)}`)
+      assert(nav.every(item=>item.visible), `all four filters fully visible at ${width}px ${textScale}% ${theme}: ${JSON.stringify(nav)}`)
       assert(nav.every(item=>item.contrast>=4.5&&item.countOpacity===1), `normal-sized filter text/count should meet 4.5:1 at ${theme}`)
       const pc = tabs.locator('button[data-platform="pc"]')
       await pc.focus()
@@ -86,12 +87,28 @@ try {
       await page.keyboard.press('Enter')
       assert.equal(await pc.getAttribute('aria-pressed'),'true')
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width)
+      if (textScale === 200) {
+        const bounds = await actions.evaluateAll(elements => elements.map(el => {
+          const box = el.getBoundingClientRect()
+          const range = document.createRange()
+          range.selectNodeContents(el)
+          return [el.textContent.trim(), box.left, box.right, Array.from(range.getClientRects(), r => [r.left,r.right])]
+        }))
+        assert(bounds.every(([,left,right,lines]) => left >= -1 && right <= width+1 &&
+          lines.every(([l,r]) => l >= left-1 && r <= right+1)), `fully visible action labels: ${JSON.stringify(bounds)}`)
+        for (let i = 0; i < bounds.length; i++) {
+          await page.keyboard.press('Tab')
+          if (i === 0) await page.keyboard.press('Tab') // last category before download links
+          assert(await actions.nth(i).evaluate(el => document.activeElement === el), 'real Tab reaches next download')
+          assert.equal(await page.evaluate(() => window.scrollX),0,'keyboard focus cannot pan the body')
+        }
+      }
       const toggle=page.getByRole('button',{name:'테마 전환'})
       await toggle.focus()
       await page.keyboard.press('Enter')
       await page.waitForFunction(dark=>document.documentElement.classList.contains('dark')===dark,theme==='light')
       assert.equal(await pc.getAttribute('aria-pressed'),'true','theme switch keeps selected category')
-      console.log(`PASS ${width}px ${theme}: all filters visible, contrast, distinct download names/URLs, keyboard return and theme switch`)
+      console.log(`PASS ${width}px ${textScale}% ${theme}: all filters visible, contrast, distinct download names/URLs, keyboard return and theme switch`)
       await context.close()
     }
   }
