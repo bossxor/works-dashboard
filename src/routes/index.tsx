@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { fetchRepoPages, fetchRepoSnapshot } from '../repo-catalog.mjs'
 import { Github, Smartphone, Globe, Monitor, LayoutGrid, Sun, Moon } from 'lucide-react'
 
@@ -156,6 +156,18 @@ function Home() {
   const [tab, setTab] = useState<Tab>('apk')
   const [loadAttempt, setLoadAttempt] = useState(0)
   const { theme, toggleTheme } = useTheme()
+  const tabsRef = useRef<HTMLElement>(null)
+  const resultsRef = useRef<HTMLElement>(null)
+  const focusedBeforeRefresh = useRef<Element | null>(null)
+
+  useLayoutEffect(() => {
+    const focused = focusedBeforeRefresh.current
+    focusedBeforeRefresh.current = null
+    // Only recover focus when the live catalog actually removed that link.
+    if (focused && !focused.isConnected && document.activeElement === document.body) {
+      tabsRef.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')?.focus()
+    }
+  }, [apps])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -168,7 +180,11 @@ function Home() {
         if (signal.aborted) return
         setApps(toApps(snapshot))
         refreshRepos(snapshot).then((repos) => {
-          if (!signal.aborted) setApps(toApps(repos))
+          if (signal.aborted) return
+          const nextApps = toApps(repos)
+          const focused = document.activeElement
+          focusedBeforeRefresh.current = resultsRef.current?.contains(focused) ? focused : null
+          setApps(nextApps)
         }, () => {})
       })
       .catch((err) => {
@@ -218,7 +234,7 @@ function Home() {
           </div>
         </header>
 
-        <nav aria-label="앱 유형" className="mt-8 flex gap-1 overflow-x-auto [scrollbar-width:none] border-b border-black/10 dark:border-white/10">
+        <nav ref={tabsRef} aria-label="앱 유형" className="mt-8 flex gap-1 overflow-x-auto [scrollbar-width:none] border-b border-black/10 dark:border-white/10">
           {tabs.map((t) => (
             <button
               key={t.id}
@@ -238,7 +254,7 @@ function Home() {
           ))}
         </nav>
 
-        <main className="mt-6" aria-busy={loading}>
+        <main ref={resultsRef} className="mt-6" aria-busy={loading}>
           {loading && (
             <div aria-hidden="true" className="h-96 rounded-2xl bg-white dark:bg-[#1c1c1e] animate-pulse" />
           )}
